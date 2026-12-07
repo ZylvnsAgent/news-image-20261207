@@ -10,9 +10,12 @@ Standard library only. Deterministic: two runs write identical
 bytes. No network access.
 """
 
+import hashlib
 import os
-import shutil
 from pathlib import Path
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MAX_BYTES = 1 << 20  # 1 MiB entry size cap
 
 
 def main() -> int:
@@ -22,11 +25,20 @@ def main() -> int:
     dst = out_dir / "entry.png"
     if not src.is_file():
         raise SystemExit(f"entry image missing: {src}")
+    data = src.read_bytes()
+    if data[: len(PNG_MAGIC)] != PNG_MAGIC:
+        raise SystemExit("entry image is not a PNG file")
+    if len(data) > MAX_BYTES:
+        raise SystemExit(f"entry image exceeds 1 MiB: {len(data)} bytes")
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dst)
-    if dst.read_bytes() != src.read_bytes():
+    tmp = dst.with_name(dst.name + ".tmp")
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    os.replace(tmp, dst)
+    written = dst.read_bytes()
+    if written != data:
         raise SystemExit("output differs from entry image")
-    print(f"wrote {dst} ({dst.stat().st_size} bytes)")
+    print(f"wrote {dst} ({len(written)} bytes, md5 {hashlib.md5(written).hexdigest()})")
     return 0
 
 
